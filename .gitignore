@@ -1,0 +1,80 @@
+# ============================
+# ENVIRONNEMENT & CONFIG
+# ============================
+
+# Environnement virtuel
+venv/
+.env
+.env.*
+
+# Fichiers de configuration sensibles
+*.key
+*.pem
+*.crt
+
+# ============================
+# PYTHON
+# ============================
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.pyd
+*.pdb
+*.egg-info/
+*.egg
+*.log
+
+# Build / distribution
+build/
+dist/
+*.spec
+
+# ============================
+# DONNÉES DU SCRAPER
+# ============================
+
+# JSON bruts (ne jamais pousser)
+data/
+*.json
+
+# Images générées ou téléchargées
+images/
+images_raw/
+images_final/
+
+# Cache éventuel
+.cache/
+.scraper_cache/
+
+# ============================
+# ÉDITEURS & OS
+# ============================
+
+# VS Code
+.vscode/
+.history/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Linux
+*~
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# ============================
+# AUTRES
+# ============================
+
+# Logs
+*.log
+
+# Fichiers temporaires
+tmp/
+temp/
