@@ -3,6 +3,7 @@ import json
 import time
 import random
 import requests
+import re
 from datetime import datetime
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
@@ -100,6 +101,68 @@ def upload_json_to_r2(data):
     return versioned_key, latest_key
 
 # -----------------------------
+# Parsing helpers (race / sexe / âge)
+# -----------------------------
+def extract_age(text: str):
+    if not text:
+        return None, None, None
+
+    match = re.search(r"-\s*([0-9]+)\s*(an|ans|mois)", text, re.IGNORECASE)
+    if not match:
+        return None, None, None
+
+    age_text = match.group(1) + " " + match.group(2)
+    number = int(match.group(1))
+    unit = match.group(2).lower()
+
+    if "mois" in unit:
+        return age_text, number // 12, number
+    else:
+        return age_text, number, number * 12
+
+def extract_race_and_sex(text: str):
+    if not text:
+        return None, None
+
+    before_age = text.split("-")[0].strip()
+    tokens = before_age.split()
+    if len(tokens) < 2:
+        return before_age, None
+
+    sex = tokens[-1]
+    race = " ".join(tokens[:-1])
+    return race, sex
+
+# -----------------------------
+# Refuge depuis la description
+# -----------------------------
+def extract_refuge_from_description(description: str):
+    if not description:
+        return None
+
+    # "Association LES CHATS DU MERCANTOUR"
+    m = re.search(r"Association\s+([A-Z0-9ÉÈÊÀÂÇÙÛÔÏÖÜa-z0-9 '\-]+)", description)
+    if m:
+        return m.group(1).strip()
+
+    # "Adopt To Save – Association du 23"
+    m = re.search(r"([A-Z][A-Za-z\s]+Association[^,\.]*)", description)
+    if m:
+        return m.group(1).strip()
+
+    # "Association du 23"
+    m = re.search(r"(Association\s+du\s+[0-9]+)", description)
+    if m:
+        return m.group(1).strip()
+
+    # "LES CHATS DU MERCANTOUR" (tout en majuscules)
+    m = re.search(r"(LES\s+[A-Z][A-Z\s]+)", description)
+    if m:
+        return m.group(1).strip()
+
+    return None
+
+# -----------------------------
 # Scraping listing
 # -----------------------------
 def parse_cards(soup):
@@ -108,16 +171,25 @@ def parse_cards(soup):
 
     for card in cards:
         name = card.select_one("h3")
-        race = card.select_one("p.text-sm")
+        race_node = card.select_one("p.text-sm")
         img = card.select_one("img")
 
         href = card["href"]
         if href.startswith("/"):
             href = BASE + href
 
+        race_raw = race_node.get_text(strip=True) if race_node else None
+        race, sex = extract_race_and_sex(race_raw)
+        age_text, age_years, age_months = extract_age(race_raw)
+
         results.append({
             "name": name.get_text(strip=True) if name else None,
-            "race": race.get_text(strip=True) if race else None,
+            "race_raw": race_raw,
+            "race": race,
+            "sex": sex,
+            "age_text": age_text,
+            "age_years": age_years,
+            "age_months": age_months,
             "image_url": img["src"] if img else None,
             "url": href,
         })
@@ -136,19 +208,20 @@ def scrape_page(species_id, page, page_playwright):
     if cards:
         return cards
 
-    # fallback playwright
     page_playwright.goto(url, wait_until="networkidle")
     html = page_playwright.content()
     soup = BeautifulSoup(html, "html.parser")
     return parse_cards(soup)
 
 # -----------------------------
-# Scraping page animal
+# Scraping page animal (description + refuge)
 # -----------------------------
 def scrape_animal_page(url, page_playwright):
-    r = SESSION.get(url, timeout=10)
-    soup = BeautifulSoup(r.text, "html.parser")
+    page_playwright.goto(url, wait_until="networkidle")
+    html = page_playwright.content()
+    soup = BeautifulSoup(html, "html.parser")
 
+    # --- DESCRIPTION ---
     description = None
     h2 = soup.find("h2", string=lambda t: t and "Présentation" in t)
     if h2:
@@ -162,12 +235,16 @@ def scrape_animal_page(url, page_playwright):
                     desc_parts.append(text)
         description = " ".join(desc_parts).strip()
 
+    refuge_nom = extract_refuge_from_description(description)
+
     return {
         "description": description,
-        "caracteristiques": None,
-        "conditions_adoption": None,
-        "refuge_jsonld": None,
-        "refuge_localisation": None,
+        "refuge_nom": refuge_nom,
+        "refuge_adresse": None,
+        "refuge_ville": None,
+        "refuge_code_postal": None,
+        "refuge_telephone": None,
+        "refuge_email": None,
     }
 
 # -----------------------------
